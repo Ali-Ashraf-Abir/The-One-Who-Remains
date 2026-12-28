@@ -1,0 +1,116 @@
+THE ONE WHO REMAINS: PLAYING WITH FRIENDS
+=========================================
+
+One of you keeps the village on a small server. Everybody else only opens a
+link, types a name, and is in. The server keeps the save.
+
+
+A. FREE, ON RENDER  (about ten minutes, once)
+---------------------------------------------
+1. Unpack this zip. You need these files: server.js, game.pak, package.json,
+   render.yaml.
+
+2. Go to github.com and make a free account, if you have none. Press "New" to
+   make a repository. Any name will do, and it can be private.
+
+3. On the page of the empty repository, press "uploading an existing file".
+   Drag the four files in (the files themselves, not the zip and not the
+   folder). Wait until all of them are there, then press "Commit changes".
+
+4. Go to render.com and sign in with GitHub. Press "New", then "Web Service",
+   and choose the repository.
+
+5. Check these settings:
+      Language        Node
+      Region          the one closest to you (Singapore for South Asia)
+      Build command   npm install
+      Start command   node server.js
+      Instance type   Free
+   Then press "Deploy web service".
+
+6. After a minute or two, Render shows an address that ends in .onrender.com.
+   That is your village. Open it, begin a new village (or bring your old one,
+   see C), and send the same address to your friends.
+
+Want a password? In Render, open "Environment", add PASSWORD, and type any
+word you like as its value. Render starts the server again by itself.
+
+
+What free means
+  - When nobody plays for 15 minutes, the server goes to sleep. The first one
+    to open the link waits about a minute.
+  - When it sleeps, Render throws away the files on it, the save too. That is
+    why every friend's browser always keeps a fresh copy. The first of you who
+    comes back brings the village back, without doing anything.
+  - So: play in the same browser as last time, do not use private windows, and
+    now and then press "Save the world to a file" on the Friends page.
+
+
+B. ON YOUR OWN COMPUTER
+-----------------------
+1. Install Node from nodejs.org (the version marked LTS).
+2. On Windows, double-click "Start on Windows". On a Mac or Linux, open a
+   terminal in this folder and type:  node server.js
+3. The window shows two addresses: one for you, and one for friends on the
+   same Wi-Fi.
+4. For friends somewhere else, install "cloudflared" from Cloudflare and type
+      cloudflared tunnel --url http://localhost:3000
+   It shows an address that works from everywhere, for as long as the window
+   stays open.
+The save is in the folder called "save".
+
+
+C. BRING THE VILLAGE YOU ALREADY HAVE
+-------------------------------------
+In the game you play alone: Settings, "Play with friends", "Save this village
+to a file". Then open your new server and choose "Bring a village from a file"
+before anybody else goes in. You keep your things, and your friends move in.
+
+
+D. KEEPING THE SAVE EVEN SAFER  (not needed)
+--------------------------------------------
+  - Paid server with a disk: put the disk at /var/data, and add DATA_DIR with
+    the value /var/data in "Environment".
+  - Free, on GitHub: make a secret gist (gist.github.com) with one file called
+    world.txt and anything in it. Make a token that may only change gists
+    (GitHub, Settings, Developer settings, Personal access tokens). In Render,
+    under "Environment", add GIST_ID (the long code at the end of the gist's
+    address) and GITHUB_TOKEN. Never show the token to anybody.
+
+Other settings: MAX_PLAYERS (8 if you leave it out), VILLAGE (a name).
+
+
+E. YOU ALREADY HAVE A SERVER, AND THIS IS A NEWER VERSION
+---------------------------------------------------------
+1. Open your village, and on the Friends page press "Save the world to a file".
+   (A new version makes Render start again, and the free one forgets its files.)
+2. On GitHub, open your repository, press "Add file", "Upload files", and drag
+   in the new server.js, game.pak and package.json, over the old ones. Commit.
+3. Render sees it and starts the new version by itself, in a minute or two.
+4. Open the link. If the village isn't there, choose "Bring a village from a
+   file" and give it the file from step 1.
+
+
+F. WHAT YOU CAN DO TOGETHER
+---------------------------
+  - The City page (C, then City) has nearly all of it: your own city, attacks,
+    robberies, the Deep, the work of the day and the weekly crown.
+  - Attacks: the owner is warned when they're online, and a city is left in
+    peace for two days after every fight. Part of the vault is lost, never a
+    house. Say yes to each other on the City page to rule one city together.
+  - Robberies: with three or more, one of you can secretly work for the city.
+  - The story: when somebody goes on with it, the others get a card. Those who
+    come along hear every word and vote on every answer. You can turn the
+    cards off on the Friends page.
+  - The farm: fields, animals, machines, selling boxes and the city's larder
+    are shared. One of you can sow what another one harvests. Everybody
+    carries their own bag and learns their own recipes. Inside a city, only
+    the people who rule it can build.
+
+
+IF SOMETHING IS WRONG
+---------------------
+  - "The door is stuck": the server is waking up. Give it a minute.
+  - A friend sees an old version: reload the page once.
+  - Somebody lost their place on a new phone: their name and their word (on the
+    Friends page of the old device) bring them back.
