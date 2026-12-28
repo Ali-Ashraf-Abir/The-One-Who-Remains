@@ -1839,10 +1839,10 @@ var require_sender = __commonJS({
        * @param {Function} [cb] Callback
        * @private
        */
-      getBlobData(blob2, compress, options, cb) {
+      getBlobData(blob, compress, options, cb) {
         this._bufferedBytes += options[kByteLength];
         this._state = GET_BLOB_DATA;
-        blob2.arrayBuffer().then((arrayBuffer) => {
+        blob.arrayBuffer().then((arrayBuffer) => {
           if (this._socket.destroyed) {
             const err = new Error(
               "The socket was closed while the blob was being read"
@@ -3873,7 +3873,8 @@ var ENV = process.env;
 var HERE = typeof __dirname == "string" ? __dirname : process.cwd();
 var PORT = +ENV.PORT || 3e3;
 var DIR = ENV.DATA_DIR || import_node_path.default.join(HERE, "save");
-var FILE = import_node_path.default.join(DIR, "world.json");
+var OLD = import_node_path.default.join(DIR, "world.json");
+var WMAX = Math.max(1, +ENV.MAX_WORLDS || 30);
 var PASS = ENV.PASSWORD || "";
 var KEY = ENV.SAVE_KEY || "";
 var TITLE = ENV.VILLAGE || "";
@@ -3905,7 +3906,12 @@ var server = import_node_http.default.createServer((q, r) => {
     r.end();
     return;
   }
-  const m = u.match(/^\/g\/([0-9a-f]+)\/(.+)$/), n = u == "/" || u == "/index.html" ? "index.html" : m ? m[2] : u.slice(1), f = F.get(n);
+  const m = u.match(/^\/g\/([0-9a-f]+)\/(.+)$/), n = u == "/" || u == "/index.html" || /^\/w\/\w{3,12}\/?$/.test(u) ? "index.html" : m ? m[2] : u.slice(1), f = F.get(n);
+  if (!f && n == "favicon.ico") {
+    r.statusCode = 204;
+    r.end();
+    return;
+  }
   if (!f) {
     r.statusCode = 404;
     r.end("There is nothing here.");
@@ -3929,19 +3935,15 @@ var server = import_node_http.default.createServer((q, r) => {
   r.setHeader("Content-Length", b.length);
   r.end(q.method == "HEAD" ? void 0 : b);
 });
-var w = null;
-var alt = null;
-var dirty = 0;
-var lastFile = "";
-var gistT = 0;
-var gistAge = -1;
-var joined = 0;
-var good = (o) => o && o.v == 1 && o.s && typeof o.s == "object" && o.p && typeof o.p == "object" && typeof o.id == "string" && isFinite(o.age);
-var pack = () => JSON.stringify(w);
-var blob = () => {
-  const z = import_node_zlib.default.brotliCompressSync(Buffer.from(pack()), { params: { [import_node_zlib.default.constants.BROTLI_PARAM_QUALITY]: 5 } }).toString("base64");
-  return { id: w.id, age: Math.round(w.age), day: w.s.day, z, sg: sign(z) };
+var good = (o) => o && o.v == 1 && o.s && typeof o.s == "object" && o.p && typeof o.p == "object" && typeof o.id == "string" && /^[0-9a-f]{6,40}$/.test(o.id) && isFinite(o.age);
+var ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+var newCode = () => {
+  for (; ; ) {
+    const c = [...import_node_crypto.default.randomBytes(6)].map((b) => ABC[b % ABC.length]).join("");
+    if (!byCode(c)) return c;
+  }
 };
+var zip = (o) => import_node_zlib.default.brotliCompressSync(Buffer.from(JSON.stringify(o)), { params: { [import_node_zlib.default.constants.BROTLI_PARAM_QUALITY]: 5 } }).toString("base64");
 var unblob = (c, any) => {
   try {
     if (!c || typeof c.z != "string" || c.z.length > 8e6) return null;
@@ -3955,121 +3957,518 @@ var unblob = (c, any) => {
     return null;
   }
 };
-function writeFile() {
-  if (!w) return;
-  const s = pack();
-  if (s == lastFile) return;
-  try {
-    import_node_fs.default.mkdirSync(DIR, { recursive: true });
-    import_node_fs.default.writeFileSync(FILE + ".new", s);
-    if (import_node_fs.default.existsSync(FILE) && now() - (writeFile.b || 0) > 36e5) {
-      import_node_fs.default.copyFileSync(FILE, FILE + ".old");
-      writeFile.b = now();
-    }
-    import_node_fs.default.renameSync(FILE + ".new", FILE);
-    lastFile = s;
-  } catch (e) {
-    if (!writeFile.e) log("The save could not be written here:", e.message);
-    writeFile.e = 1;
-  }
-}
-function readFile() {
-  for (const f of [FILE, FILE + ".old"]) try {
-    const o = JSON.parse(import_node_fs.default.readFileSync(f, "utf8"));
-    if (good(o)) return o;
-  } catch {
-  }
+var ROOMS = /* @__PURE__ */ new Map();
+var LOBBY = /* @__PURE__ */ new Set();
+var byCode = (c) => {
+  c = String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!c) return null;
+  for (const r of ROOMS.values()) if (r.w.code == c) return r;
   return null;
-}
-var ghh = { Authorization: "Bearer " + GH, Accept: "application/vnd.github+json", "User-Agent": "the-one-who-remains", "Content-Type": "application/json" };
-async function readGist() {
-  if (!GH || !GIST) return null;
-  try {
-    const r = await fetch(`${GAPI}/gists/${GIST}`, { headers: ghh, signal: AbortSignal.timeout(15e3) });
-    if (!r.ok) throw new Error("GitHub said " + r.status);
-    const j = await r.json(), f = j.files?.["world.txt"];
-    if (!f) return null;
-    const t = f.truncated ? await (await fetch(f.raw_url, { headers: ghh, signal: AbortSignal.timeout(15e3) })).text() : f.content;
-    return JSON.parse(import_node_zlib.default.brotliDecompressSync(Buffer.from(t.trim(), "base64")).toString());
-  } catch (e) {
-    log("The save on GitHub could not be read:", e.message);
-    return null;
-  }
-}
-async function writeGist() {
-  if (!GH || !GIST || !w || Math.round(w.age) == gistAge) return;
-  const a = Math.round(w.age);
-  try {
-    const r = await fetch(`${GAPI}/gists/${GIST}`, { method: "PATCH", headers: ghh, signal: AbortSignal.timeout(2e4), body: JSON.stringify({ files: { "world.txt": { content: blob().z } } }) });
-    if (!r.ok) throw new Error("GitHub said " + r.status);
-    gistAge = a;
-  } catch (e) {
-    log("The save could not be put on GitHub:", e.message);
-  }
-}
-var C = /* @__PURE__ */ new Set();
-var byPid = (p) => [...C].find((c) => c.in && c.pid == p);
-var here = () => [...C].filter((c) => c.in);
+};
+var clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
 var out = (c, m) => {
   c.q.push(m);
 };
-var all = (m, but) => {
-  for (const c of C) if (c.open && c != but) out(c, m);
-};
-var pub = (p) => {
-  const q = w.p[p];
-  return { p, n: q.n, look: q.look, wins: q.wins || 0 };
-};
-var hello = (c) => out(c, ["hello", { boot: BOOT, v: HEAD.v, pass: PASS && !c.ok ? 1 : 0, title: TITLE, w: w ? { id: w.id, age: Math.round(w.age), name: c.ok ? w.s.name || "" : "", day: w.s.day, who: c.ok ? Object.values(w.p).map((q) => q.n) : [], on: here().map((q) => w.p[q.pid].n) } : null, keep: DIR != import_node_path.default.join(HERE, "save") || !!(GH && GIST) ? 1 : 0 }]);
-var openTo = (c) => {
-  c.open = 1;
-  out(c, ["world", { id: w.id, age: Math.round(w.age), s: w.s, rules: w.rules }]);
-};
-var leadNow = () => {
-  const L = here().filter((c) => !c.away).sort((a, b) => a.t0 - b.t0);
-  return (L[0] || here()[0])?.pid || "";
-};
-var lead = "";
-var lead_ = () => {
-  const l = leadNow();
-  if (l != lead) {
-    lead = l;
-    all(["lead", l]);
-  }
-};
-var load = (o, why) => {
-  w = o;
-  w.rules ||= { pvp: 0 };
-  w.s.day ||= 1;
-  w.s.h ??= 7;
-  dirty = 1;
-  alt = null;
-  log(`${why}: day ${w.s.day}, ${Object.keys(w.p).length} players`);
-};
-var BAD = /^(__proto__|constructor|prototype)$/;
-function setAt(path_, v, op) {
-  if (!Array.isArray(path_) || !path_.length || path_.length > 7 || path_.some((k2) => typeof k2 != "string" && typeof k2 != "number" || BAD.test(k2))) return;
-  let o = w.s;
-  for (let i = 0; i < path_.length - 1; i++) {
-    const k2 = path_[i];
-    if (o[k2] == null || typeof o[k2] != "object") {
-      if (v == null) return;
-      o[k2] = {};
+var ghh = { Authorization: "Bearer " + GH, Accept: "application/vnd.github+json", "User-Agent": "the-one-who-remains", "Content-Type": "application/json" };
+async function readGist() {
+  if (!GH || !GIST) return [];
+  try {
+    const r = await fetch(`${GAPI}/gists/${GIST}`, { headers: ghh, signal: AbortSignal.timeout(15e3) });
+    if (!r.ok) throw new Error("GitHub said " + r.status);
+    const j = await r.json(), L = [];
+    for (const [n, f] of Object.entries(j.files || {})) {
+      if (!/^world(-[0-9a-f]+)?\.txt$/.test(n)) continue;
+      try {
+        const t = f.truncated ? await (await fetch(f.raw_url, { headers: ghh, signal: AbortSignal.timeout(15e3) })).text() : f.content;
+        L.push(JSON.parse(import_node_zlib.default.brotliDecompressSync(Buffer.from(t.trim(), "base64")).toString()));
+      } catch {
+      }
     }
-    o = o[k2];
+    return L;
+  } catch (e) {
+    log("The saves on GitHub could not be read:", e.message);
+    return [];
   }
-  const k = path_.at(-1);
-  if (v == null) {
-    delete o[k];
-    return null;
-  }
-  if (op == "+") v = Math.round(((+o[k] || 0) + v) * 1e3) / 1e3;
-  o[k] = v;
-  return v;
 }
-var wrote = /* @__PURE__ */ new Map();
-var clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
-var H = {
+async function writeGist() {
+  if (!GH || !GIST) return;
+  const files = {}, L = [];
+  for (const r of ROOMS.values()) {
+    const a = Math.round(r.w.age);
+    if (r.gist == a) continue;
+    files[`world-${r.w.id}.txt`] = { content: zip(r.w) };
+    L.push([r, a]);
+  }
+  if (!L.length) return;
+  try {
+    const r = await fetch(`${GAPI}/gists/${GIST}`, { method: "PATCH", headers: ghh, signal: AbortSignal.timeout(2e4), body: JSON.stringify({ files }) });
+    if (!r.ok) throw new Error("GitHub said " + r.status);
+    for (const [q, a] of L) q.gist = a;
+  } catch (e) {
+    log("The saves could not be put on GitHub:", e.message);
+  }
+}
+function readFiles() {
+  const L = [];
+  let N = [];
+  try {
+    N = import_node_fs.default.readdirSync(DIR);
+  } catch {
+  }
+  for (const n of N) if (/^world(-[0-9a-f]+)?\.json(\.old)?$/.test(n)) try {
+    const o = JSON.parse(import_node_fs.default.readFileSync(import_node_path.default.join(DIR, n), "utf8"));
+    if (good(o)) L.push(o);
+  } catch {
+  }
+  return L;
+}
+var BAD = /^(__proto__|constructor|prototype)$/;
+function Room(first, why) {
+  let w = null, alt = null, dirty = 0, lastFile = "", joined = 0;
+  const R = { gist: -1 };
+  const pack = () => JSON.stringify(w), FILE = () => import_node_path.default.join(DIR, `world-${w.id}.json`), blob = () => {
+    const z = zip(w);
+    return { id: w.id, code: w.code, n: name(), by: by(), mode: w.mode || "story", age: Math.round(w.age), day: w.s.day, z, sg: sign(z) };
+  };
+  const by = () => w.p[w.owner]?.n || w.by || "", name = () => w.name || (by() ? `${by()}'s world` : "A new world");
+  function writeFile() {
+    if (!w) return;
+    const s = pack();
+    if (s == lastFile) return;
+    try {
+      import_node_fs.default.mkdirSync(DIR, { recursive: true });
+      import_node_fs.default.writeFileSync(FILE() + ".new", s);
+      if (import_node_fs.default.existsSync(FILE()) && now() - (writeFile.b || 0) > 36e5) {
+        import_node_fs.default.copyFileSync(FILE(), FILE() + ".old");
+        writeFile.b = now();
+      }
+      import_node_fs.default.renameSync(FILE() + ".new", FILE());
+      lastFile = s;
+    } catch (e) {
+      if (!writeFile.e) log("The save could not be written here:", e.message);
+      writeFile.e = 1;
+    }
+  }
+  const C = /* @__PURE__ */ new Set(), byPid = (p) => [...C].find((c) => c.in && c.pid == p), here = () => [...C].filter((c) => c.in);
+  const all = (m, but) => {
+    for (const c of C) if (c.open && c != but) out(c, m);
+  };
+  const pub = (p) => {
+    const q = w.p[p];
+    return { p, n: q.n, look: q.look, wins: q.wins || 0 };
+  };
+  const hello = (c) => out(c, ["hello", { boot: BOOT, v: HEAD.v, pass: 0, title: TITLE, w: w ? { id: w.id, code: w.code, world: name(), by: by(), mode: w.mode || "story", age: Math.round(w.age), name: w.s.name || "", day: w.s.day, who: Object.values(w.p).map((q) => q.n), on: here().map((q) => w.p[q.pid].n) } : null, keep: DIR != import_node_path.default.join(HERE, "save") || !!(GH && GIST) ? 1 : 0 }]);
+  const openTo = (c) => {
+    c.open = 1;
+    out(c, ["world", { id: w.id, age: Math.round(w.age), s: w.s, rules: w.rules }]);
+  };
+  const leadNow = () => {
+    const L = here().filter((c) => !c.away).sort((a, b) => a.t0 - b.t0);
+    return (L[0] || here()[0])?.pid || "";
+  };
+  let lead = "";
+  const lead_ = () => {
+    const l = leadNow();
+    if (l != lead) {
+      lead = l;
+      all(["lead", l]);
+    }
+  };
+  const load = (o, why2) => {
+    const code = w?.code || o.code;
+    w = o;
+    w.code = code && (!byCode(code) || byCode(code) == R) ? code : newCode();
+    w.mode ||= w.s.sand ? "sand" : "story";
+    w.rules ||= { pvp: 0 };
+    w.s.day ||= 1;
+    w.s.h ??= 7;
+    dirty = 1;
+    alt = null;
+    log(`${why2}: day ${w.s.day}, ${Object.keys(w.p).length} players`);
+  };
+  function setAt(path_, v, op) {
+    if (!Array.isArray(path_) || !path_.length || path_.length > 7 || path_.some((k2) => typeof k2 != "string" && typeof k2 != "number" || BAD.test(k2))) return;
+    let o = w.s;
+    for (let i = 0; i < path_.length - 1; i++) {
+      const k2 = path_[i];
+      if (o[k2] == null || typeof o[k2] != "object") {
+        if (v == null) return;
+        o[k2] = {};
+      }
+      o = o[k2];
+    }
+    const k = path_.at(-1);
+    if (v == null) {
+      delete o[k];
+      return null;
+    }
+    if (op == "+") v = Math.round(((+o[k] || 0) + v) * 1e3) / 1e3;
+    o[k] = v;
+    return v;
+  }
+  const wrote = /* @__PURE__ */ new Map();
+  const H = {
+    /* somebody has kept a copy of this world */
+    copy(c, m) {
+      const o = unblob(m[1]);
+      if (!o) return;
+      if (o.id == w.id && o.age > w.age && !joined) {
+        load(o, "A newer copy came back from a friend");
+        for (const q of C) {
+          hello(q);
+          openTo(q);
+        }
+        return;
+      }
+      if (o.id == w.id && o.age > w.age + 90) {
+        alt = o;
+        for (const q of here()) out(q, ["newer", { day: o.s.day, by: clean(m[2], 20), more: Math.round((o.age - w.age) / 60) }]);
+      }
+    },
+    usenew(c) {
+      if (!c.in || !alt) return;
+      load(alt, "The newer copy was chosen");
+      for (const q of C) out(q, ["again"]);
+    },
+    join(c, m) {
+      if (!w || c.in) return;
+      const j = m[1] || {}, n = clean(j.name, 16);
+      if (here().length >= MAX) {
+        out(c, ["no", "full"]);
+        return;
+      }
+      let p = j.pid && w.p[j.pid] && w.p[j.pid].tok == hash(j.tok) ? j.pid : null, code;
+      if (!p && j.code) {
+        p = Object.keys(w.p).find((k) => w.p[k].n.toLowerCase() == n.toLowerCase() && w.p[k].code == String(j.code).trim().toUpperCase());
+        if (!p) {
+          c.tries = (c.tries || 0) + 1;
+          if (c.tries > 20) {
+            c.ws.close();
+            return;
+          }
+          out(c, ["no", "code"]);
+          return;
+        }
+      }
+      let tok = j.tok;
+      if (!p) {
+        if (!n) {
+          out(c, ["no", "name"]);
+          return;
+        }
+        if (Object.values(w.p).some((q2) => q2.n.toLowerCase() == n.toLowerCase())) {
+          out(c, ["no", "taken"]);
+          return;
+        }
+        if (Object.keys(w.p).length > 60) {
+          out(c, ["no", "full"]);
+          return;
+        }
+        p = rid(4);
+        tok = rid(12);
+        const L = Object.values(w.p).map((q2) => q2.d?.lv || 0);
+        w.p[p] = { n, tok: hash(tok), code: import_node_crypto.default.randomBytes(8).toString("base64").replace(/[^A-HJ-NP-Z2-9]/g, "").padEnd(5, "K").slice(0, 5), look: j.look || {}, d: j.d || null, from: now(), up: L.length ? Math.floor(Math.max(...L) / 2) : 0 };
+        if (!w.owner) w.owner = p;
+      } else if (j.code) {
+        tok = rid(12);
+        w.p[p].tok = hash(tok);
+      }
+      const old = byPid(p);
+      if (old) {
+        out(old, ["no", "twice"]);
+        flush(old);
+        old.in = 0;
+        old.ws.close();
+        C.delete(old);
+        gone(old, 1);
+      }
+      const q = w.p[p];
+      if (j.look && Object.keys(j.look).length) q.look = j.look;
+      c.pid = p;
+      c.in = 1;
+      c.t0 = now();
+      c.x = c.y = 0;
+      c.st = null;
+      joined = 1;
+      q.at = now();
+      dirty = 1;
+      out(c, ["you", { p, tok, code: q.code, n: q.n, look: q.look, d: q.d, t: q.t || 0, up: q.d ? 0 : q.up, owner: w.owner == p ? 1 : 0, first: c.maker && !q.d ? 1 : 0, rules: w.rules, chest: w.chest || {}, best: w.best || 0, day: w.s.day, h: w.s.h, lead, all: here().map((c2) => ({ ...pub(c2.pid), away: c2.away ? 1 : 0 })), sl: here().filter((c2) => c2.sl).map((c2) => c2.pid) }]);
+      all(["in", pub(p)], c);
+      lead_();
+      out(c, ["lead", lead]);
+      log(`${q.n} came in (${here().length} here)`);
+    },
+    /* where I am and what I look like right now */
+    p(c, m) {
+      c.x = +m[1]?.[0] || 0;
+      c.y = +m[1]?.[1] || 0;
+      c.st = m;
+      near(c, m, "p");
+    },
+    f(c, m) {
+      near(c, m, "f");
+    },
+    v(c, m) {
+      near(c, m, "v");
+    },
+    /* an event: for everybody near, for everybody, or for one */
+    e(c, m) {
+      const to = m[1], b = ["e", c.pid, ...m.slice(2)];
+      if (to == "*") all(b, c);
+      else if (to == "~") {
+        for (const q of C) if (q.in && q != c && Math.hypot(q.x - c.x, q.y - c.y) < 1500) out(q, b);
+      } else {
+        const q = byPid(to);
+        if (q) out(q, b);
+      }
+    },
+    s(c, m) {
+      const L = Array.isArray(m[1]) ? m[1].slice(0, 400) : [], o = [], back = [];
+      for (const [p, v, op] of L) {
+        if (p?.[0] == "day" || p?.[0] == "h") continue;
+        const r = setAt(p, v, op);
+        if (r === void 0) continue;
+        const k = p.join("/"), q = wrote.get(k), e = [p, r];
+        o.push(e);
+        if (op == "+" || q && q[0] != c.pid && now() - q[1] < 4e3) back.push(e);
+        wrote.set(k, [c.pid, now()]);
+      }
+      if (wrote.size > 4e3) wrote.clear();
+      if (o.length) {
+        dirty = 1;
+        all(["s", o], c);
+        if (back.length) out(c, ["s", back]);
+      }
+    },
+    me(c, m) {
+      const q = w.p[c.pid], d = m[1];
+      if (!d || typeof d != "object") return;
+      q.d = d;
+      q.t = now();
+      q.at = now();
+      dirty = 1;
+    },
+    look(c, m) {
+      if (m[1] && typeof m[1] == "object") {
+        w.p[c.pid].look = m[1];
+        all(["look", c.pid, m[1]], c);
+        dirty = 1;
+      }
+    },
+    say(c, m) {
+      const t = clean(m[1], 160);
+      if (t && now() - (c.said || 0) > 250) {
+        c.said = now();
+        all(["say", c.pid, t]);
+      }
+    },
+    away(c, m) {
+      c.away = m[1] ? 1 : 0;
+      all(["away", c.pid, c.away], c);
+      lead_();
+      sleepers();
+    },
+    sl(c, m) {
+      c.sl = m[1] ? 1 : 0;
+      c.slT = now();
+      sleepers();
+    },
+    /* somebody's story has moved the clock */
+    day(c, m) {
+      const h = Math.max(0, Math.min(24, +m[1] || 7));
+      if (m[2]) w.s.day++;
+      else if (w.mode == "sand" && +m[3] > 0) w.s.day = Math.floor(+m[3]);
+      w.s.h = h;
+      all(["tm", w.s.day, w.s.h, 1]);
+    },
+    chest(c, m) {
+      const i = clean(m[1], 30), n = Math.trunc(+m[2] || 0), b = w.chest ||= {};
+      if (!i || !n || BAD.test(i)) return;
+      if (n < 0 && (b[i] || 0) < -n) {
+        out(c, ["chest", b, i, 0]);
+        return;
+      }
+      b[i] = (b[i] || 0) + n;
+      if (b[i] <= 0) delete b[i];
+      dirty = 1;
+      for (const q of here()) out(q, ["chest", b, i, q == c ? n : 0, c.pid]);
+    },
+    win(c, m) {
+      for (const p of [].concat(m[1]).slice(0, 8)) if (w.p[p]) {
+        w.p[p].wins = (w.p[p].wins || 0) + 1;
+        all(["wins", p, w.p[p].wins]);
+      }
+      dirty = 1;
+    },
+    best(c, m) {
+      const n = +m[1] || 0;
+      if (n > (w.best || 0)) {
+        w.best = n;
+        w.bestBy = [].concat(m[2]).map((p) => w.p[p]?.n).filter(Boolean);
+        all(["best", n]);
+        dirty = 1;
+      }
+    },
+    rule(c, m) {
+      if (c.pid != w.owner) return;
+      w.rules[clean(m[1], 12)] = m[2] ? 1 : 0;
+      all(["rules", w.rules]);
+      dirty = 1;
+    },
+    kick(c, m) {
+      if (c.pid != w.owner || m[1] == c.pid) return;
+      const q = byPid(m[1]);
+      if (q) {
+        out(q, ["no", "kick"]);
+        flush(q);
+        q.ws.close();
+      }
+    },
+    /* the invite, and the name of the world */
+    newcode(c) {
+      if (c.pid != w.owner) return;
+      w.code = newCode();
+      dirty = 1;
+      all(["code", w.code, name()]);
+    },
+    rename(c, m) {
+      if (c.pid != w.owner) return;
+      w.name = clean(m[1], 28);
+      dirty = 1;
+      all(["code", w.code, name()]);
+    },
+    mode(c, m) {
+      if (c.pid != w.owner) return;
+      w.mode = m[1] == "sand" ? "sand" : "story";
+      dirty = 1;
+    },
+    file(c) {
+      if (c.pid == w.owner) out(c, ["file", blob()]);
+    },
+    bring(c, m) {
+      if (c.pid != w.owner) return;
+      const o = unblob(m[1], 1);
+      if (!o) {
+        out(c, ["no", "file"]);
+        return;
+      }
+      const id = w.id;
+      load(o, "A save was brought in");
+      w.id = id;
+      for (const q of C) out(q, ["again"]);
+    },
+    ping(c, m) {
+      out(c, ["pong", m[1]]);
+    }
+  };
+  function near(c, m, k) {
+    const b = [k, c.pid, ...m.slice(1)];
+    for (const q of C) {
+      if (!q.in || q == c) continue;
+      const d = Math.hypot(q.x - c.x, q.y - c.y);
+      if (d < 1500) out(q, b);
+      else if (k == "p") {
+        const L = q.far ||= {};
+        if (now() - (L[c.pid] || 0) > 1500) {
+          L[c.pid] = now();
+          out(q, b);
+        }
+      }
+    }
+  }
+  let half = 0;
+  function sleepers() {
+    const L = here().filter((c) => !c.away || c.sl), S = L.filter((c) => c.sl);
+    all(["sl", S.map((c) => c.pid), L.length]);
+    if (!S.length) {
+      half = 0;
+      return;
+    }
+    if (S.length == L.length) morning();
+    else if (S.length * 2 >= L.length) half ||= now();
+    else half = 0;
+  }
+  function morning() {
+    half = 0;
+    if (!w) return;
+    if (w.s.h > 6.7) w.s.day++;
+    w.s.h = 6.7;
+    for (const c of C) c.sl = 0;
+    dirty = 1;
+    all(["morning", w.s.day, w.s.h]);
+  }
+  function gone(c, quiet) {
+    if (!w || !c.pid) return;
+    if (!byPid(c.pid)) {
+      all(["out", c.pid]);
+      if (!quiet) log(`${w.p[c.pid]?.n} went away (${here().length} here)`);
+    }
+    lead_();
+    sleepers();
+    copies(1);
+    if (!here().length) {
+      writeFile();
+      writeGist();
+    }
+  }
+  const copies = (force) => {
+    const L = here();
+    if (!L.length || !force && w.age - (copies.a ?? -99) < 55) return;
+    copies.a = w.age;
+    const b = blob();
+    for (const c of L) out(c, ["copy", b]);
+  };
+  let tmT = 0;
+  Object.defineProperty(R, "w", { get: () => w });
+  Object.assign(R, { C, H, here, enter(c) {
+    if (C.size > MAX + 12) {
+      out(c, ["no", "full"]);
+      return;
+    }
+    LOBBY.delete(c);
+    c.room = R;
+    C.add(c);
+    if (c.mk == w.id) c.maker = 1;
+    hello(c);
+    openTo(c);
+  }, drop(c) {
+    if (!C.has(c)) return;
+    C.delete(c);
+    if (c.in) gone(c);
+  }, tick(dt) {
+    if (here().some((c) => !c.away)) {
+      w.age += dt;
+      w.s.h += dt / HOUR;
+      if (w.s.h >= 24) {
+        w.s.h -= 24;
+        w.s.day++;
+      }
+      if ((tmT += dt) > 5) {
+        tmT = 0;
+        all(["tm", w.s.day, Math.round(w.s.h * 1e3) / 1e3]);
+      }
+      if (half && now() - half > 3e4) morning();
+    }
+  }, slow() {
+    if (dirty) {
+      dirty = 0;
+      writeFile();
+    }
+    copies();
+  }, bye() {
+    copies(1);
+    writeFile();
+  }, info: () => ({ id: w.id, code: w.code, n: name(), by: by(), mode: w.mode || "story", day: w.s.day, on: here().map((q) => w.p[q.pid].n), who: Object.keys(w.p).length }), load });
+  load(first, why);
+  return R;
+}
+var open_ = (o, why) => {
+  const r = Room(o, why);
+  ROOMS.set(r.w.id, r);
+  return r;
+};
+var lobby = (c) => out(c, ["lobby", { boot: BOOT, v: HEAD.v, pass: PASS && !c.ok ? 1 : 0, title: TITLE, n: ROOMS.size, keep: DIR != import_node_path.default.join(HERE, "save") || !!(GH && GIST) ? 1 : 0 }]);
+var L_ = {
   pass(c, m) {
     if (c.tries > 20) {
       c.ws.close();
@@ -4077,323 +4476,82 @@ var H = {
     }
     if (!PASS || String(m[1]) == PASS) {
       c.ok = 1;
-      hello(c);
-      if (w) openTo(c);
+      lobby(c);
     } else {
       c.tries = (c.tries || 0) + 1;
       out(c, ["no", "pass"]);
     }
   },
-  /* somebody has kept a copy of this world */
+  /* in, with a code, or with the number of a world you have been in */
+  room(c, m) {
+    if (!c.ok) return;
+    const r = byCode(m[1]) || typeof m[2] == "string" && ROOMS.get(m[2]);
+    if (!r) {
+      c.tries = (c.tries || 0) + 1;
+      if (c.tries > 60) {
+        c.ws.close();
+        return;
+      }
+      out(c, ["noroom", clean(m[1], 12), m[2] || ""]);
+      return;
+    }
+    r.enter(c);
+  },
+  /* what is going on in the worlds you know */
+  peek(c, m) {
+    if (!c.ok) return;
+    const L = [];
+    for (const q of [].concat(m[1] || []).slice(0, 12)) {
+      const r = ROOMS.get(String(q));
+      if (r) L.push(r.info());
+    }
+    out(c, ["peek", L]);
+  },
+  /* a world that this house has lost, brought back by somebody who still has a copy */
   copy(c, m) {
     if (!c.ok) return;
-    const own = m[2] == "file" && !w, o = unblob(m[1], own);
+    const file = m[2] == "file", o = unblob(m[1], file);
     if (!o) {
-      if (m[2] == "file") out(c, ["no", "file"]);
+      if (file) out(c, ["no", "file"]);
       return;
     }
-    if (!w || o.id == w.id && o.age > w.age && !joined) {
-      load(o, `${w ? "A newer" : "A"} copy came back from a friend`);
-      for (const q of C) if (q.ok) {
-        hello(q);
-        openTo(q);
-      }
+    const r = ROOMS.get(o.id);
+    if (r) {
+      r.enter(c);
+      if (!file) r.H.copy(c, m);
       return;
     }
-    if (o.id == w.id && o.age > w.age + 90) {
-      alt = o;
-      for (const q of here()) out(q, ["newer", { day: o.s.day, by: clean(m[2], 20), more: Math.round((o.age - w.age) / 60) }]);
+    if (ROOMS.size >= WMAX) {
+      out(c, ["no", "worlds"]);
+      return;
     }
+    open_(o, file ? "A world was brought in" : "A copy came back from a friend").enter(c);
   },
-  usenew(c) {
-    if (!c.in || !alt) return;
-    load(alt, "The newer copy was chosen");
-    for (const q of C) out(q, ["again"]);
-  },
-  /* the first one makes the world */
   make(c, m) {
     if (!c.ok) return;
-    if (w) {
-      hello(c);
-      openTo(c);
+    if (ROOMS.size >= WMAX) {
+      out(c, ["no", "worlds"]);
       return;
     }
-    const s = m[1] && typeof m[1] == "object" ? m[1] : null;
-    load({ v: 1, id: rid(8), age: 0, born: now(), s: s || { day: 1, h: 7 }, p: {}, rules: { pvp: 0 } }, s ? "An old village moved in" : "A new world");
-    c.maker = 1;
-    for (const q of C) if (q.ok) {
-      hello(q);
-      openTo(q);
-    }
-  },
-  join(c, m) {
-    if (!c.ok || !w || c.in) return;
-    const j = m[1] || {}, n = clean(j.name, 16);
-    if (here().length >= MAX) {
-      out(c, ["no", "full"]);
-      return;
-    }
-    let p = j.pid && w.p[j.pid] && w.p[j.pid].tok == hash(j.tok) ? j.pid : null, code;
-    if (!p && j.code) {
-      p = Object.keys(w.p).find((k) => w.p[k].n.toLowerCase() == n.toLowerCase() && w.p[k].code == String(j.code).trim().toUpperCase());
-      if (!p) {
-        c.tries = (c.tries || 0) + 1;
-        if (c.tries > 20) {
-          c.ws.close();
-          return;
-        }
-        out(c, ["no", "code"]);
-        return;
-      }
-    }
-    let tok = j.tok;
-    if (!p) {
-      if (!n) {
-        out(c, ["no", "name"]);
-        return;
-      }
-      if (Object.values(w.p).some((q2) => q2.n.toLowerCase() == n.toLowerCase())) {
-        out(c, ["no", "taken"]);
-        return;
-      }
-      if (Object.keys(w.p).length > 60) {
-        out(c, ["no", "full"]);
-        return;
-      }
-      p = rid(4);
-      tok = rid(12);
-      const L = Object.values(w.p).map((q2) => q2.d?.lv || 0);
-      w.p[p] = { n, tok: hash(tok), code: import_node_crypto.default.randomBytes(8).toString("base64").replace(/[^A-HJ-NP-Z2-9]/g, "").padEnd(5, "K").slice(0, 5), look: j.look || {}, d: j.d || null, from: now(), up: L.length ? Math.floor(Math.max(...L) / 2) : 0 };
-      if (!w.owner) w.owner = p;
-    } else if (j.code) {
-      tok = rid(12);
-      w.p[p].tok = hash(tok);
-    }
-    const old = byPid(p);
-    if (old) {
-      out(old, ["no", "twice"]);
-      flush(old);
-      old.in = 0;
-      old.ws.close();
-      C.delete(old);
-      gone(old, 1);
-    }
-    const q = w.p[p];
-    if (j.look && Object.keys(j.look).length) q.look = j.look;
-    c.pid = p;
-    c.in = 1;
-    c.t0 = now();
-    c.x = c.y = 0;
-    c.st = null;
-    joined = 1;
-    q.at = now();
-    dirty = 1;
-    out(c, ["you", { p, tok, code: q.code, n: q.n, look: q.look, d: q.d, t: q.t || 0, up: q.d ? 0 : q.up, owner: w.owner == p ? 1 : 0, first: c.maker && !q.d ? 1 : 0, rules: w.rules, chest: w.chest || {}, best: w.best || 0, day: w.s.day, h: w.s.h, lead, all: here().map((c2) => ({ ...pub(c2.pid), away: c2.away ? 1 : 0 })), sl: here().filter((c2) => c2.sl).map((c2) => c2.pid) }]);
-    all(["in", pub(p)], c);
-    lead_();
-    out(c, ["lead", lead]);
-    log(`${q.n} came in (${here().length} here)`);
-  },
-  /* where I am and what I look like right now */
-  p(c, m) {
-    c.x = +m[1]?.[0] || 0;
-    c.y = +m[1]?.[1] || 0;
-    c.st = m;
-    near(c, m, "p");
-  },
-  f(c, m) {
-    near(c, m, "f");
-  },
-  v(c, m) {
-    near(c, m, "v");
-  },
-  /* an event: for everybody near, for everybody, or for one */
-  e(c, m) {
-    const to = m[1], b = ["e", c.pid, ...m.slice(2)];
-    if (to == "*") all(b, c);
-    else if (to == "~") {
-      for (const q of C) if (q.in && q != c && Math.hypot(q.x - c.x, q.y - c.y) < 1500) out(q, b);
-    } else {
-      const q = byPid(to);
-      if (q) out(q, b);
-    }
-  },
-  s(c, m) {
-    const L = Array.isArray(m[1]) ? m[1].slice(0, 400) : [], o = [], back = [];
-    for (const [p, v, op] of L) {
-      if (p?.[0] == "day" || p?.[0] == "h") continue;
-      const r = setAt(p, v, op);
-      if (r === void 0) continue;
-      const k = p.join("/"), q = wrote.get(k), e = [p, r];
-      o.push(e);
-      if (op == "+" || q && q[0] != c.pid && now() - q[1] < 4e3) back.push(e);
-      wrote.set(k, [c.pid, now()]);
-    }
-    if (wrote.size > 4e3) wrote.clear();
-    if (o.length) {
-      dirty = 1;
-      all(["s", o], c);
-      if (back.length) out(c, ["s", back]);
-    }
-  },
-  me(c, m) {
-    const q = w.p[c.pid], d = m[1];
-    if (!d || typeof d != "object") return;
-    q.d = d;
-    q.t = now();
-    q.at = now();
-    dirty = 1;
-  },
-  look(c, m) {
-    if (m[1] && typeof m[1] == "object") {
-      w.p[c.pid].look = m[1];
-      all(["look", c.pid, m[1]], c);
-      dirty = 1;
-    }
-  },
-  say(c, m) {
-    const t = clean(m[1], 160);
-    if (t && now() - (c.said || 0) > 250) {
-      c.said = now();
-      all(["say", c.pid, t]);
-    }
-  },
-  away(c, m) {
-    c.away = m[1] ? 1 : 0;
-    all(["away", c.pid, c.away], c);
-    lead_();
-    sleepers();
-  },
-  sl(c, m) {
-    c.sl = m[1] ? 1 : 0;
-    c.slT = now();
-    sleepers();
-  },
-  /* somebody's story has moved the clock */
-  day(c, m) {
-    const h = Math.max(0, Math.min(24, +m[1] || 7));
-    if (m[2]) w.s.day++;
-    w.s.h = h;
-    all(["tm", w.s.day, w.s.h, 1]);
-  },
-  chest(c, m) {
-    const i = clean(m[1], 30), n = Math.trunc(+m[2] || 0), b = w.chest ||= {};
-    if (!i || !n || BAD.test(i)) return;
-    if (n < 0 && (b[i] || 0) < -n) {
-      out(c, ["chest", b, i, 0]);
-      return;
-    }
-    b[i] = (b[i] || 0) + n;
-    if (b[i] <= 0) delete b[i];
-    dirty = 1;
-    for (const q of here()) out(q, ["chest", b, i, q == c ? n : 0, c.pid]);
-  },
-  win(c, m) {
-    for (const p of [].concat(m[1]).slice(0, 8)) if (w.p[p]) {
-      w.p[p].wins = (w.p[p].wins || 0) + 1;
-      all(["wins", p, w.p[p].wins]);
-    }
-    dirty = 1;
-  },
-  best(c, m) {
-    const n = +m[1] || 0;
-    if (n > (w.best || 0)) {
-      w.best = n;
-      w.bestBy = [].concat(m[2]).map((p) => w.p[p]?.n).filter(Boolean);
-      all(["best", n]);
-      dirty = 1;
-    }
-  },
-  rule(c, m) {
-    if (c.pid != w.owner) return;
-    w.rules[clean(m[1], 12)] = m[2] ? 1 : 0;
-    all(["rules", w.rules]);
-    dirty = 1;
-  },
-  kick(c, m) {
-    if (c.pid != w.owner || m[1] == c.pid) return;
-    const q = byPid(m[1]);
-    if (q) {
-      out(q, ["no", "kick"]);
-      flush(q);
-      q.ws.close();
-    }
-  },
-  file(c) {
-    if (c.pid == w.owner) out(c, ["file", blob()]);
-  },
-  bring(c, m) {
-    if (c.pid != w.owner) return;
-    const o = unblob(m[1], 1);
-    if (!o) {
-      out(c, ["no", "file"]);
-      return;
-    }
-    load(o, "A save was brought in");
-    for (const q of C) out(q, ["again"]);
+    const j = m[1] && typeof m[1] == "object" ? m[1] : {}, s = j.s && typeof j.s == "object" ? j.s : null, sand = j.mode == "sand", id = rid(8);
+    if (sand && s) s.sand = 1;
+    c.mk = id;
+    open_({ v: 1, id, age: 0, born: now(), name: clean(j.n, 28), by: clean(j.by, 16), mode: sand ? "sand" : "story", s: s || { day: 1, h: 7, ...sand ? { sand: 1 } : {} }, p: {}, rules: { pvp: 0 } }, s ? "An old village moved in" : "A new world").enter(c);
   },
   ping(c, m) {
     out(c, ["pong", m[1]]);
   }
 };
-function near(c, m, k) {
-  const b = [k, c.pid, ...m.slice(1)];
-  for (const q of C) {
-    if (!q.in || q == c) continue;
-    const d = Math.hypot(q.x - c.x, q.y - c.y);
-    if (d < 1500) out(q, b);
-    else if (k == "p") {
-      const L = q.far ||= {};
-      if (now() - (L[c.pid] || 0) > 1500) {
-        L[c.pid] = now();
-        out(q, b);
-      }
-    }
-  }
-}
-var half = 0;
-function sleepers() {
-  const L = here().filter((c) => !c.away || c.sl), S = L.filter((c) => c.sl);
-  all(["sl", S.map((c) => c.pid), L.length]);
-  if (!S.length) {
-    half = 0;
-    return;
-  }
-  if (S.length == L.length) morning();
-  else if (S.length * 2 >= L.length) half ||= now();
-  else half = 0;
-}
-function morning() {
-  half = 0;
-  if (!w) return;
-  if (w.s.h > 6.7) w.s.day++;
-  w.s.h = 6.7;
-  for (const c of C) c.sl = 0;
-  dirty = 1;
-  all(["morning", w.s.day, w.s.h]);
-}
-function gone(c, quiet) {
-  if (!w || !c.pid) return;
-  if (!byPid(c.pid)) {
-    all(["out", c.pid]);
-    if (!quiet) log(`${w.p[c.pid]?.n} went away (${here().length} here)`);
-  }
-  lead_();
-  sleepers();
-  copies(1);
-  if (!here().length) {
-    writeFile();
-    writeGist();
-  }
-}
+var ALL = /* @__PURE__ */ new Set();
 var wss = new import_websocket_server.default({ server, maxPayload: 9e6, perMessageDeflate: { threshold: 900, serverNoContextTakeover: true, zlibDeflateOptions: { level: 3 } } });
 wss.on("connection", (ws, q) => {
-  if (C.size > MAX + 12) {
+  if (ALL.size > 240) {
     ws.close();
     return;
   }
   const c = { ws, q: [], ok: !PASS, alive: 1 };
-  C.add(c);
+  ALL.add(c);
+  LOBBY.add(c);
   ws.on("pong", () => {
     c.alive = 1;
   });
@@ -4411,8 +4569,8 @@ wss.on("connection", (ws, q) => {
     if (!Array.isArray(L)) return;
     for (const m of L.slice(0, 200)) {
       if (!Array.isArray(m)) continue;
-      const f = Object.hasOwn(H, m[0]) && H[m[0]];
-      if (!f || !c.in && !/^(pass|copy|make|join|ping)$/.test(m[0])) continue;
+      const T = c.room ? c.room.H : L_, f = Object.hasOwn(T, m[0]) && T[m[0]];
+      if (!f || c.room && !c.in && !/^(copy|join|ping)$/.test(m[0])) continue;
       try {
         f(c, m);
       } catch (e) {
@@ -4421,12 +4579,11 @@ wss.on("connection", (ws, q) => {
     }
   });
   ws.on("close", () => {
-    if (!C.has(c)) return;
-    C.delete(c);
-    if (c.in) gone(c);
+    ALL.delete(c);
+    LOBBY.delete(c);
+    c.room?.drop(c);
   });
-  hello(c);
-  if (w && c.ok) openTo(c);
+  lobby(c);
   flush(c);
 });
 function flush(c) {
@@ -4440,50 +4597,26 @@ function flush(c) {
   c.ws.send(s);
 }
 var bytes = 0;
-var copies = (force) => {
-  if (!w) return;
-  const L = here();
-  if (!L.length || !force && w.age - (copies.a ?? -99) < 55) return;
-  copies.a = w.age;
-  const b = blob();
-  for (const c of L) out(c, ["copy", b]);
-};
+var gistT = 0;
 var t0 = now();
-var tmT = 0;
 setInterval(() => {
   const t = now(), dt = Math.min(1, (t - t0) / 1e3);
   t0 = t;
-  if (w && here().some((c) => !c.away)) {
-    w.age += dt;
-    w.s.h += dt / HOUR;
-    if (w.s.h >= 24) {
-      w.s.h -= 24;
-      w.s.day++;
-    }
-    if ((tmT += dt) > 5) {
-      tmT = 0;
-      all(["tm", w.s.day, Math.round(w.s.h * 1e3) / 1e3]);
-    }
-    if (half && t - half > 3e4) morning();
-  }
-  for (const c of C) {
+  for (const r of ROOMS.values()) r.tick(dt);
+  for (const c of ALL) {
     if (c.nm > 0) c.nm = Math.max(0, c.nm - 6);
     flush(c);
   }
 }, 100);
 setInterval(() => {
-  if (dirty) {
-    dirty = 0;
-    writeFile();
-  }
-  copies();
-  if (w && now() - gistT > 18e4 && here().length) {
+  for (const r of ROOMS.values()) r.slow();
+  if (now() - gistT > 18e4 && [...ALL].some((c) => c.in)) {
     gistT = now();
     writeGist();
   }
 }, 15e3);
 setInterval(() => {
-  for (const c of C) {
+  for (const c of ALL) {
     if (!c.alive) {
       c.ws.terminate();
       continue;
@@ -4499,35 +4632,41 @@ var bye = 0;
 for (const s of ["SIGTERM", "SIGINT"]) process.on(s, async () => {
   if (bye++) process.exit(0);
   log("Going to sleep. Keeping everything first.");
-  copies(1);
-  for (const c of C) flush(c);
-  writeFile();
+  for (const r of ROOMS.values()) r.bye();
+  for (const c of ALL) flush(c);
   await writeGist();
   setTimeout(() => process.exit(0), 600);
 });
 for (const q of [server, wss]) q.on("error", (e) => {
   if (e.code == "EADDRINUSE") {
-    console.log(`Something is already using port ${PORT}. Perhaps the village is open in another window?`);
+    console.log(`Something is already using port ${PORT}. Perhaps the house is open in another window?`);
     process.exit(1);
   }
   log(e.message);
 });
 process.on("unhandledRejection", (e) => log("?", e?.message));
 (async () => {
-  const a = readFile(), b = await readGist(), o = [a, good(b) ? b : null].filter(Boolean).sort((x, y) => y.age - x.age)[0];
-  if (o && !w) load(o, "The village is back");
+  const B = /* @__PURE__ */ new Map();
+  for (const o of [...readFiles(), ...(await readGist()).filter(good)]) if (!B.has(o.id) || B.get(o.id).age < o.age) B.set(o.id, o);
+  for (const o of B.values()) if (!ROOMS.has(o.id)) open_(o, "A world is back");
+  try {
+    if (B.size && import_node_fs.default.existsSync(OLD)) {
+      for (const r of ROOMS.values()) r.bye();
+      import_node_fs.default.renameSync(OLD, OLD + ".before");
+    }
+  } catch {
+  }
   server.listen(PORT, "0.0.0.0", () => {
-    log(`The village is open on port ${PORT}${PASS ? ", with a password" : ""}`);
+    log(`Open on port ${PORT}${PASS ? ", with a password" : ""}. Worlds: ${ROOMS.size}`);
     if (!ENV.RENDER && !ENV.RAILWAY_ENVIRONMENT) {
       console.log(`
   You:                    http://localhost:${PORT}`);
       for (const L of Object.values(import_node_os.default.networkInterfaces())) for (const i of L || []) if (i.family == "IPv4" && !i.internal) console.log(`  Friends on your Wi-Fi:  http://${i.address}:${PORT}`);
       console.log("");
     }
-    if (!o) log("No save yet. The first friend who still has a copy brings it back by itself, or a new village begins.");
   });
 })();
 if (ENV.TRAFFIC) setInterval(() => {
-  log("sent", Math.round(bytes / 1024), "KB in 10 s to", C.size);
+  log("sent", Math.round(bytes / 1024), "KB in 10 s to", ALL.size);
   bytes = 0;
 }, 1e4);

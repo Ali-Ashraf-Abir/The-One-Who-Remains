@@ -1,8 +1,10 @@
 THE ONE WHO REMAINS: PLAYING WITH FRIENDS
 =========================================
 
-One of you keeps the village on a small server. Everybody else only opens a
-link, types a name, and is in. The server keeps the save.
+One of you sets up a small server, once. On it, everybody can begin worlds.
+Every world has a name, an owner and its own invite: a short code, and a link
+with that code in it. Whoever opens the link lands in exactly that world. So
+five friends can have five worlds on one server, and nobody mixes them up.
 
 
 A. FREE, ON RENDER  (about ten minutes, once)
@@ -29,8 +31,11 @@ A. FREE, ON RENDER  (about ten minutes, once)
    Then press "Deploy web service".
 
 6. After a minute or two, Render shows an address that ends in .onrender.com.
-   That is your village. Open it, begin a new village (or bring your old one,
-   see C), and send the same address to your friends.
+   Open it and press "Begin a new world" (or bring your old village, see C).
+   Give it a name, and choose Story or Creative.
+
+7. In the game, open the Friends page and press "Copy the link". Send that
+   link to your friends. It ends in the code of your world, like /w/K7PMQX.
 
 Want a password? In Render, open "Environment", add PASSWORD, and type any
 word you like as its value. Render starts the server again by itself.
@@ -63,8 +68,13 @@ The save is in the folder called "save".
 C. BRING THE VILLAGE YOU ALREADY HAVE
 -------------------------------------
 In the game you play alone: Settings, "Play with friends", "Save this village
-to a file". Then open your new server and choose "Bring a village from a file"
-before anybody else goes in. You keep your things, and your friends move in.
+to a file". Then open your server, press "Begin a new world", and choose "Bring
+a village from a file". It becomes a world of its own, with its own invite. You
+keep your things, and your friends move in.
+
+If five of you bring five villages, you get five worlds. Agree on one, and let
+its owner send the link. You can visit the others at any time: "My other
+worlds" on the Friends page shows all the worlds you have been in.
 
 
 D. KEEPING THE SAVE EVEN SAFER  (not needed)
@@ -72,12 +82,13 @@ D. KEEPING THE SAVE EVEN SAFER  (not needed)
   - Paid server with a disk: put the disk at /var/data, and add DATA_DIR with
     the value /var/data in "Environment".
   - Free, on GitHub: make a secret gist (gist.github.com) with one file called
-    world.txt and anything in it. Make a token that may only change gists
+    world.txt and anything in it. The server adds one file for each world. Make a token that may only change gists
     (GitHub, Settings, Developer settings, Personal access tokens). In Render,
     under "Environment", add GIST_ID (the long code at the end of the gist's
     address) and GITHUB_TOKEN. Never show the token to anybody.
 
-Other settings: MAX_PLAYERS (8 if you leave it out), VILLAGE (a name).
+Other settings: MAX_PLAYERS (how many in one world, 8 if you leave it out),
+MAX_WORLDS (30 if you leave it out), VILLAGE (a name for the house).
 
 
 E. YOU ALREADY HAVE A SERVER, AND THIS IS A NEWER VERSION
@@ -87,17 +98,30 @@ E. YOU ALREADY HAVE A SERVER, AND THIS IS A NEWER VERSION
 2. On GitHub, open your repository, press "Add file", "Upload files", and drag
    in the new server.js, game.pak and package.json, over the old ones. Commit.
 3. Render sees it and starts the new version by itself, in a minute or two.
-4. Open the link. If the village isn't there, choose "Bring a village from a
-   file" and give it the file from step 1.
+4. Open the link. If the world isn't there, press "Begin a new world", then
+   "Bring a village from a file", and give it the file from step 1.
+A village from before there were worlds is kept: it becomes the first world.
 
 
-F. WHAT YOU CAN DO TOGETHER
+F. WORLDS AND INVITES
+---------------------
+  - Friends page: the name of the world, whose it is, the invite, and the link.
+  - The owner can rename the world, or make a new code. The old code then stops
+    working for new people. Those who have been in it can still come back.
+  - Story: everything has to be earned. Creative: everything is unlocked, and
+    Settings has "Creative tools" to spawn, build and test anything. The two
+    are chosen when a world begins, and each world stays what it is.
+
+
+G. WHAT YOU CAN DO TOGETHER
 ---------------------------
   - The City page (C, then City) has nearly all of it: your own city, attacks,
     robberies, the Deep, the work of the day and the weekly crown.
   - Attacks: the owner is warned when they're online, and a city is left in
     peace for two days after every fight. Part of the vault is lost, never a
     house. Say yes to each other on the City page to rule one city together.
+  - Armies: hire soldiers on the Army page. Up to a few walk with you, the rest
+    can guard your city. Choose a plan before a siege, and give orders with I.
   - Robberies: with three or more, one of you can secretly work for the city.
   - The story: when somebody goes on with it, the others get a card. Those who
     come along hear every word and vote on every answer. You can turn the
